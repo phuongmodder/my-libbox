@@ -9,7 +9,11 @@ jobs:
     steps:
       - name: Clone sing-box
         run: |
-          git clone --depth 1 https://github.com/SagerNet/sing-box.git sing-box
+          git clone https://github.com/SagerNet/sing-box.git sing-box
+          cd sing-box
+          LATEST_TAG=$(git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
+          echo "Building stable tag: $LATEST_TAG"
+          git checkout "$LATEST_TAG"
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -22,11 +26,23 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Install Android NDK
+        run: |
+          ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          NDK_VERSION="28.0.13004108"
+          if [ ! -f "$ANDROID_HOME/ndk/$NDK_VERSION/meta/platforms.json" ]; then
+            set +o pipefail
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+            set -o pipefail
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"
+          fi
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
       - name: Build libbox.aar
         working-directory: sing-box
         run: |
-          export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
           export PATH="$PATH:$(go env GOPATH)/bin"
           make lib_install
           make lib_android
@@ -35,5 +51,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: libbox-aar
-          path: "**/libbox.aar"
+          path: "sing-box/**/*.aar"
           if-no-files-found: error
